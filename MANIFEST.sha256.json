@@ -201,7 +201,7 @@
   "integrations/opencode-v2/tests/native_runtime.test.mjs": "4bf1a26853477aad3753298c91832f8aeab3d2fc10c17f627c00e642040f1e25",
   "integrations/opencode-v2/tests/offline_network.test.mjs": "d6f33f5d0cb5135464f799d8ff4ee4a988a4074058a344eef6a358c2adfe3215",
   "integrations/opencode-v2/tests/server_inference.test.mjs": "af79c546f157a9efb5ebace61864466d0f766b41ebe8eba184ed2b95addbeaf0",
-  "integrations/opencode-v2/tests/server_policy.test.mjs": "2a1c369cea602af178a98725352864b6a76f8239039d275a7bab684d93fee1e0",
+  "integrations/opencode-v2/tests/server_policy.test.mjs": "4f79b334d1d63680e0085c7fa576ad337fefcbe958819e2a1a6ea656324fca67",
   "integrations/opencode-v2/tests/v2_only.test.mjs": "68a7a04dc78315112a5578cf64407127aa5b788a208231df023f9a7bc484dbaa",
   "integrations/opencode-v2/tests/valera_diagnostics.test.mjs": "f5f60dfa5fcf48e27aa9904630cb9648433e782f1b3dc5424756605f51073581",
   "notion-doc-map.json": "4278c25539ab363fd981530bfd62b979a72eb3eed345fcaf2c8ebf4f80af3c23",

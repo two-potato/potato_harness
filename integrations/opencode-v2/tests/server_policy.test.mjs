@@ -8,7 +8,7 @@ const config=nativeConfig(name,cap,plugin);
 const target='https://potato-native-fixture.invalid/v1/chat/completions';
 const wire=(url=target,init={})=>new Request(url,{method:'POST',headers:{'content-type':'application/json'},body:'{}',...init});
 const model={...ref,enabled:true,status:'active',limit:{output:64},cost:[{input:0,output:0,cache:{read:0,write:0}}],capabilities:{tools:false},variants:[]};
-const snapshot=()=>({plugins:{data:[{id:POLICY_ID,state:{status:'active'},source:{type:'local',path:plugin}}]},agents:{data:ROLES.map(id=>({...config.agents[id],id,model:ref}))},models:{data:[structuredClone(model)]}});
+const snapshot=()=>({plugins:{data:[{id:POLICY_ID,state:{status:'active'},source:{type:'local',path:plugin}}]},agents:{data:ROLES.map(id=>({...structuredClone(config.agents[id]),id,model:structuredClone(ref)}))},models:{data:[structuredClone(model)]}});
 test('native free model admission requires a real zero-priced catalog entry',()=>{
  for(const id of ['opencode/test','openai/test-free','opencode/test-free#paid','opencode/../test-free'])assert.throws(()=>modelRef(id));
  assert.equal(isFreeModel(model,ref),true);
