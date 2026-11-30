@@ -2,6 +2,8 @@
 
 ## Unreleased — local-first readiness
 
+- Retain SUSPECT lease fences on exceptional cleanup instead of asserting reconciliation; revoke the local grant and preserve UNKNOWN effects. Add a single keyless operator CLI for strict preflight and an explicit fresh fixture, with an Ubuntu CI job exercising the whole installation/launch path.
+
 - Rework remaining R0 path and recovery safeguards on the current atomic dispatch core: reject noncanonical state/output before writes, require EXECUTING for effect claims, fence all surviving task leases and interrupted Jev attempts transactionally. No replay or settlement by recovery.
 - Require real Bubblewrap with both actual SDK synthetic worker profiles in CI and local preflight; reject skipped Python tests and missing tracked manifest entries. No external inference or admission change.
 

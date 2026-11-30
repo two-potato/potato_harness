@@ -184,6 +184,11 @@ class RuntimeTests(unittest.TestCase):
         def crash(*a):raise RuntimeError('fixture interrupted provider')
         result=run(self.state,worker=crash,sandbox_probe=lambda:{'available':True})
         self.assertEqual(result['state'],'HOLD');self.assertEqual(len(result['unresolved_effects']),1)
+        self.assertEqual(result['grant']['status'],'REVOKED')
+        self.assertEqual(result['suspect_lease_ids'],[result['lease_id']])
+        import sqlite3
+        with sqlite3.connect(self.state/'state.db') as db:
+            self.assertEqual(db.execute('SELECT status FROM leases').fetchall(),[('SUSPECT',)])
         self.assertEqual(recover(self.state)['state'],'HOLD')
         with self.assertRaises(ValueError):run(self.state,worker=self.worker)
     def test_unknown_cost_retains_reservation(self):
@@ -196,6 +201,11 @@ class RuntimeTests(unittest.TestCase):
     def test_failed_tests_block_completion(self):
         result=run(self.state,worker=self.worker,sandbox_probe=lambda:{'available':True},sandbox_run=lambda *a,**k:{'returncode':1,'stdout':'failure','stderr':'','timed_out':False})
         self.assertEqual(result['state'],'HOLD');self.assertNotEqual(result['task_status'],'DONE')
+        self.assertEqual(result['grant']['status'],'REVOKED')
+        self.assertEqual(result['suspect_lease_ids'],[result['lease_id']])
+        import sqlite3
+        with sqlite3.connect(self.state/'state.db') as db:
+            self.assertEqual(db.execute('SELECT status FROM leases ORDER BY task_revision').fetchall(),[('REVOKED',),('SUSPECT',)])
     def test_unscoped_edit_rejected(self):
         def invalid(*args):
             response=self.worker(*args);response['edits'][0]['path']='../escape';return response

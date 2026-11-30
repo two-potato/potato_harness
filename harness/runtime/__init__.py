@@ -290,11 +290,19 @@ def _run(state,worker,sandbox_probe,sandbox_run,*,workflow_binding=None):
             remaining()
         task=controller.transition(task['task_id'],task['row_version'],Event(uuid.uuid4().hex,uuid.uuid4().hex,target,reference=reference))
         run['trace'].append({'state':target,'revision':task['revision'],'row_version':task['row_version']});save()
-    def cleanup():
+    def cleanup(*,reconciled):
         if grant:
             grant['status']='REVOKED';run['grant']=grant
-        if run['lease_id']:
-            leases.release(run['lease_id'],reconcile=True);run['lease_id']=None
+        if reconciled:
+            if run['lease_id']:
+                leases.release(run['lease_id'],reconcile=True);run['lease_id']=None
+        else:
+            # An exception is not evidence that every external effect or worker
+            # has quiesced. Revoke the local grant but retain the resource fence.
+            with controller._connection(write=True) as db:
+                db.execute("UPDATE leases SET status='SUSPECT' WHERE task_id=? AND status='ACTIVE'",(task['task_id'],))
+                run['suspect_lease_ids']=[row[0] for row in db.execute(
+                    "SELECT lease_id FROM leases WHERE task_id=? AND status='SUSPECT' ORDER BY lease_id",(task['task_id'],))]
         save()
     try:
         run['state']='RUNNING';save()
@@ -393,7 +401,7 @@ def _run(state,worker,sandbox_probe,sandbox_run,*,workflow_binding=None):
         target=_git(integration,'-c','user.name=Potato Trial Host','-c','user.email=trial@localhost.invalid','commit-tree',tree,'-p',config['base_sha'],'-m','Bounded trial candidate')
         if workflow_deadline is not None:remaining()
         _git(integration,'update-ref','HEAD',target)
-        cleanup();guard.artifact=True
+        cleanup(reconciled=True);guard.artifact=True
         if workflow_deadline is not None:remaining()
         task=controller.pin_target(task['task_id'],task['row_version'],{'hash_algorithm':'sha1' if len(target)==40 else 'sha256','value':target},event_id='pin' if workflow_binding is None else task['task_id']+':pin',idempotency_key='pin' if workflow_binding is None else task['task_id']+':pin')
         lease=leases.acquire(task['task_id'],task['row_version'],session,workspace_id,[{'kind':'path','key':p} for p in config['scope']]);run['lease_id']=lease['lease_id'];save()
@@ -420,7 +428,7 @@ def _run(state,worker,sandbox_probe,sandbox_run,*,workflow_binding=None):
         guard.verified=True;move('COMPLETION_AUDITING')
         run['jev_completion']=jev.completion(task['task_id'],records,attestations.__getitem__,trusted_issuers=frozenset({'trial-host'}),enabled=config.get('completion_jev',False));save()
         if config.get('completion_jev',False) and run['jev_completion']['verdict']!='CLEAR':raise ValueError('Completion advisor did not clear; requires review')
-        guard.audit=True;move('ACCEPTED');cleanup();guard.clean=True
+        guard.audit=True;move('ACCEPTED');cleanup(reconciled=True);guard.clean=True
         if outbox.unresolved(task['task_id']):raise ValueError('Unresolved effects prevent completion')
         run.update(reason='Pinned source passed configured tests and deterministic bounded review')
         result={'target_commit':task['target_commit'],'publications':publications,'checks':[r['check_id'] for r in records],**({k:run[k] for k in ('adapter','provider_mode') if k in run})}
@@ -438,7 +446,7 @@ def _run(state,worker,sandbox_probe,sandbox_run,*,workflow_binding=None):
         if effect and claimed and not provider_returned:
             try:outbox.mark_unknown(effect)
             except ValueError:pass
-        cleanup()
+        cleanup(reconciled=False)
         if task['status'] not in ('DONE','CANCELLED','BLOCKED'):move('BLOCKED','runtime-hold')
         run.update(state='HOLD',reason=_redact(str(error)))
     save();return _status(state,database)
