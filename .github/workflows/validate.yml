@@ -62,6 +62,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
+      - name: Install system prerequisites (no kernel policy changes)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends bubblewrap python3-venv
+          bwrap --version
       - name: Verify the documented local install and keyless launch
         run: |
           python3 tools/local_trial.py --install --run-fixture
