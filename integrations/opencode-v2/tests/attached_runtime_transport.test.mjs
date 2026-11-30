@@ -49,8 +49,11 @@ test('attached transport rejects foreign location, bad order and changed policy'
 });
 test('uncertain create is preserved as cleanup HOLD; no unowned interrupt',async()=>{
  const f=fixture(),t=await connectAttachedTransport(f.options);
- f.raw.session.create=async()=>{throw Error('transport lost');};
+ let attempts=0;
+ f.raw.session.create=async()=>{attempts++;throw Error('transport lost');};
  await assert.rejects(()=>t.client.session.create(f.create('valera-ceo')));
+ await assert.rejects(()=>t.client.session.create(f.create('valera-ceo')),/ATTACHED_CREATE_UNCERTAIN/);
+ assert.equal(attempts,1);
  await assert.rejects(()=>t.close(),/ATTACHED_CLEANUP_UNCERTAIN/);
  assert.deepEqual(f.calls,[]);
 });

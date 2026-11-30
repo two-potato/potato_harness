@@ -488,3 +488,9 @@ trusted integration seams, NOT an admission authority. Tests use injected
 clients; the module is not registered in the runtime CLI. A reviewed
 audited live profile, durable stage reservations and independently verified
 egress/limits remain necessary before the first real dispatch.
+
+R6 transport candidate: after uncertain session creation all normal operations
+are denied for this binding; cleanup can only interrupt previously owned
+sessions. The native/attached snapshot requires exactly one local policy
+identity, rejecting duplicates even if their source reports builtin/failed.
+These checks do not authorize a worker or certify startup/network isolation.

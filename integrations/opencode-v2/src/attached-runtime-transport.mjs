@@ -19,7 +19,7 @@ export async function connectAttachedTransport({directory,model,password,clientF
  const raw=clientFactory({baseUrl:ATTACHED_ENDPOINT,fetch:attachedFetch({password,signal:controller.signal,send})});
  const sessions=new Map(),roles=['valera-ceo','backend'];
  let closed=false,closing=false,creating=false,pendingCreate=false,nextRole=0,ready=false;
- const usable=()=>{if(closed||closing||!ready)throw Error('ATTACHED_TRANSPORT_NOT_READY');};
+ const usable=()=>{if(pendingCreate)throw Error('ATTACHED_CREATE_UNCERTAIN');if(closed||closing||!ready)throw Error('ATTACHED_TRANSPORT_NOT_READY');};
  const owned=id=>{usable();const s=sessions.get(id);if(!s)throw Error('ATTACHED_SESSION_NOT_OWNED');return s;};
  const snapshot=async()=>{
   await verifyProfile();
