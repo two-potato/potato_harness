@@ -2,6 +2,11 @@
 
 ## Unreleased — local-first readiness
 
+- Prepare R6 local fixture runbook; require a nonempty, zero-skip Python suite
+  and native ledger/host fixture in trial verification. Write the readiness
+  report atomically with owner-only permissions, without raw test output.
+  No live inference or admission changes.
+
 - Stage an attached OpenCode deny-dispatch profile at a private Location and
   prepare the existing two-stage runtime contract for one explicit OpenRouter
   free model. No live worker mode or provider dispatch is enabled.

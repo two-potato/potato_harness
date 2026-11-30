@@ -363,3 +363,12 @@ and deadline checks for a distinct explicit OpenRouter free-model contract.
 Require trusted stage accounting callbacks before invocation. Actual
 attached launch, review of the new policy binding and verified egress/
 provider limits remain separate; no retry or live worker registration.
+
+## R6 — stabilization and local trial
+
+[Issue #49](https://github.com/two-potato/potato_harness/issues/49) is the
+release gate for 0.3.0-beta. See docs/runtime/LOCAL_TRIAL_R6.md. First verify
+strict no-skip preflight and run the synthetic fixture on a suitable Linux
+host. Do not merge experimental admission policy, reset the ledger or treat
+fixture results as external-model evidence. R6.1–R6.4 and independent review
+remain required for a functional beta.

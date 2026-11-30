@@ -1,5 +1,8 @@
 """Regression: trial preparation must install marketplace dev requirements, without real installs."""
 import json
+import os
+import subprocess
+import sys
 from pathlib import Path
 import tempfile
 import unittest
@@ -44,6 +47,38 @@ class PreparationTests(unittest.TestCase):
             self.assertEqual(report['inference'], 'NOT_RUN')
             self.assertEqual(report['checks']['opencode_sdk'],{'status':'PASS','version':'2.4.1'})
             self.assertEqual(report['checks']['bun'],{'status':'PASS','version':'1.4.4'})
+
+    def test_strict_suite_rejects_skipped_and_empty_tests(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            tests = root / 'tests'
+            tests.mkdir()
+            sample = tests / 'test_sample.py'
+            for source, expected in (
+                ('', 1),
+                ('import unittest\nclass T(unittest.TestCase):\n def test_ok(self): pass\n', 0),
+                ('import unittest\nclass T(unittest.TestCase):\n @unittest.skip("missing sandbox")\n def test_skip(self): pass\n', 1),
+                ('import unittest\nclass T(unittest.TestCase):\n def test_fail(self): self.fail()\n', 1),
+            ):
+                sample.write_text(source)
+                result = subprocess.run([sys.executable, '-B', '-c',
+                    prepare_trials.STRICT_PYTHON_SUITE], cwd=root,
+                    capture_output=True, timeout=10)
+                self.assertEqual(result.returncode, expected)
+
+    def test_report_replaces_old_file_with_private_permissions(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            output = Path(temporary) / 'report.json'
+            output.write_text('old')
+            output.chmod(0o644)
+            previous = os.umask(0)
+            try:
+                prepare_trials.write_private_report(output, {'inference': 'NOT_RUN'})
+            finally:
+                os.umask(previous)
+            self.assertEqual(output.stat().st_mode & 0o777, 0o600)
+            self.assertEqual(json.loads(output.read_text()), {'inference': 'NOT_RUN'})
+            self.assertEqual(list(output.parent.iterdir()), [output])
 
     def test_marketplace_requirement_contains_pyyaml(self):
         required = (Path(__file__).resolve().parents[2] /
