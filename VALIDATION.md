@@ -100,3 +100,14 @@ fresh evidence. The workflow checks the dependency lock, preserved role prompts,
 unit tests, actual SDK synthetic responses and actual SDK worker/runtime with
 an injected sandbox seam. External inference and independent containment remain
 separate verification gates. No automatic paid requests are part of CI.
+
+## R6 baseline — 2026-11-26
+
+Exact main revision: `718dde38875a2d6c54079f97cc114ce6aba03486`.
+[CI run 45766367827](https://github.com/two-potato/potato_harness/actions/runs/45766367827):
+contracts and opencode-v2 jobs SUCCESS; Python Ran 304 tests, OK with no skips;
+mandatory real Bubblewrap parallel workflow and 4/4 demo outcomes. SDK smoke
+uses synthetic HTTP; host SDK integration uses an injected sandbox seam.
+This evidence is not for subsequent revisions or an operator's local host.
+No live-model E2E, independent provider billing/egress proof or activation.
+The R6 local preflight changes require their own CI and local evidence.

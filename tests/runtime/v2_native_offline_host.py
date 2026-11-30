@@ -25,7 +25,7 @@ def main():
         assert result['provider_mode'] == 'offline'
         assert len(result['unresolved_effects']) == 1
         assert result['grant']['status'] == 'REVOKED'
-        assert result['lease_id'] is None
+        assert result['suspect_lease_ids']==[result['lease_id']] and result['lease_id'] is not None
         assert not (state / 'result.json').exists()
         assert not (root / 'result').exists()
         assert (state / 'workspace/calculation.py').read_text().endswith('unit_cents + quantity\n')
