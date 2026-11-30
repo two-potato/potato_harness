@@ -109,14 +109,23 @@ def _worker_command(config):
     return [bun,str(ROOT/'integrations/opencode-v2/src/worker.mjs'),mode]
 
 
+def _new_external_directory(value,repo,label):
+    path=Path(value).absolute()
+    if ('..' in path.parts or path.exists() or path.is_relative_to(repo) or
+            any(p.is_symlink() for p in (path,*path.parents))):
+        raise ValueError(label+' must be a new canonical nonsymlink directory outside source repository')
+    return path
+
+
 def init(config,state):
-    config=_config(config);state=Path(state).absolute()
+    config=_config(config)
     repo=Path(config['repo']).resolve(strict=True)
     if _git(repo,'status','--porcelain') or _git(repo,'rev-parse','HEAD')!=config['base_sha']:raise ValueError('Trusted repository must be clean at pinned base SHA')
-    output=Path(config['output']).absolute()
-    if output.exists() or output.is_relative_to(repo) or any(p.is_symlink() for p in (output,*output.parents)):raise ValueError('Output must be a new nonsymlink directory outside source repository')
-    if state.exists():raise ValueError('State directory already exists')
-    if state.is_relative_to(repo):raise ValueError('State must be outside repository')
+    state=_new_external_directory(state,repo,'State')
+    output=_new_external_directory(config['output'],repo,'Output')
+    if state.is_relative_to(output) or output.is_relative_to(state):
+        raise ValueError('State and output must use separate directories')
+    config['output']=str(output)
     state.mkdir(mode=0o700,parents=True)
     prepare_workspace(repo,config['base_sha'],config['scope'],state)
     initialize(state/'state.db')
@@ -416,7 +425,8 @@ def _run(state,worker,sandbox_probe,sandbox_run,*,workflow_binding=None):
         run.update(reason='Pinned source passed configured tests and deterministic bounded review')
         result={'target_commit':task['target_commit'],'publications':publications,'checks':[r['check_id'] for r in records],**({k:run[k] for k in ('adapter','provider_mode') if k in run})}
         _write(state/'result.json',result)
-        output=Path(config['output']).absolute();output.mkdir(parents=True,exist_ok=False,mode=0o700)
+        output=_new_external_directory(config['output'],Path(config['repo']).resolve(strict=True),'Output')
+        output.mkdir(parents=True,exist_ok=False,mode=0o700)
         _write(output/'result.json',result)
         artifacts_output=output/'artifacts';artifacts_output.mkdir(mode=0o700)
         for receipt in publications:
@@ -437,13 +447,25 @@ def _run(state,worker,sandbox_probe,sandbox_run,*,workflow_binding=None):
 def recover(state):
     state=Path(state).absolute()
     with _lock(state):
-        run=json.loads((state/'run.json').read_text());outbox=Outbox(state/'state.db')
-        with outbox.controller._connection() as db:
-            effects=[row[0] for row in db.execute("SELECT effect_id FROM outbox WHERE task_id=? AND state='DISPATCHING'",(run['task_id'],))]
-        for effect in effects:outbox.mark_unknown(effect)
-        leases=LeaseManager(state/'state.db')
-        if run['lease_id']:leases.suspect(run['lease_id'])
-        run.update(state='HOLD',reason='Recovery never retransmits effects; reconcile UNKNOWN outcomes and fence suspect leases before a new task')
+        run=json.loads((state/'run.json').read_text())
+        controller=Controller(state/'state.db')
+        key=run['task_id']
+        # SQLite, not the advisory run.json lease pointer, is authoritative.
+        # Preserve every unresolved effect and reservation; never resend or settle.
+        with controller._connection(write=True) as db:
+            task=controller._read(db,key)
+            if task['status']=='DONE' or run['state']=='DONE':
+                raise ValueError('Completed trial is not a recovery target')
+            now=datetime.now(timezone.utc).isoformat()
+            db.execute("UPDATE outbox SET state='UNKNOWN',row_version=row_version+1,updated_at=? WHERE task_id=? AND state='DISPATCHING'",(now,key))
+            db.execute("UPDATE leases SET status='SUSPECT' WHERE task_id=? AND status='ACTIVE'",(key,))
+            for row in db.execute("SELECT idempotency_key,result_json FROM provider_attempts WHERE task_id=? AND state IN ('RESERVED','SENT')",(key,)).fetchall():
+                envelope=json.loads(row['result_json'])
+                envelope['result'].update(verdict='UNAVAILABLE',attempt_state='UNKNOWN',
+                    gaps=['Interrupted trial; automatic retry forbidden'])
+                db.execute("UPDATE provider_attempts SET state='UNKNOWN',result_json=? WHERE idempotency_key=?",(_json(envelope),row['idempotency_key']))
+            suspect=[row[0] for row in db.execute("SELECT lease_id FROM leases WHERE task_id=? AND status='SUSPECT' ORDER BY lease_id",(key,))]
+        run.update(state='HOLD',suspect_lease_ids=suspect,reason='Recovery never retransmits effects; reconcile UNKNOWN outcomes and fence suspect leases before a new task')
         _write(state/'run.json',run)
         return status(state)
 

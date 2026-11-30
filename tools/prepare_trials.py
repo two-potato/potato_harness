@@ -72,7 +72,7 @@ def main():
     except Exception as e:c['isolation']={'status':'BLOCKED_HOST','reason':type(e).__name__}
     c['credentials']={'status':'CONFIGURED' if os.environ.get('OPENCODE_API_KEY') else 'MISSING_KEY','opencode':bool(os.environ.get('OPENCODE_API_KEY')),'typesafe':bool(os.environ.get('TYPESAFE_API_KEY'))}
     if args.verify:
-        for name,command,cwd in [('python_suite',[python,'-c',STRICT_PYTHON_SUITE],ROOT),('contracts',[python,'tools/validate_pack.py'],ROOT),('v2_unit',['npm','test'],INTEGRATION),('v2_sdk_fixture',[INTEGRATION/'node_modules/.bin/bun','src/smoke.mjs'],INTEGRATION),('native_ledger',[INTEGRATION/'node_modules/.bin/bun','tests/native_ledger_bun.mjs'],INTEGRATION),('v2_host_fixture',[python,'tests/runtime/v2_sdk_host_fixture.py'],ROOT),('manifest',[python,'tools/verify_manifest.py'],ROOT)]:
+        for name,command,cwd in [('python_suite',[python,'-c',STRICT_PYTHON_SUITE],ROOT),('contracts',[python,'tools/validate_pack.py'],ROOT),('v2_unit',['npm','test'],INTEGRATION),('v2_sdk_fixture',[INTEGRATION/'node_modules/.bin/bun','src/smoke.mjs'],INTEGRATION),('native_ledger',[INTEGRATION/'node_modules/.bin/bun','tests/native_ledger_bun.mjs'],INTEGRATION),('v2_host_fixture',[python,'tests/runtime/v2_sdk_host_fixture.py','--real-isolation'],ROOT),('manifest',[python,'tools/verify_manifest.py','--strict-tracked'],ROOT)]:
             env=dict(os.environ);env['PATH']=str(INTEGRATION/'node_modules/.bin')+os.pathsep+env.get('PATH',os.defpath)
             env['POTATO_REQUIRE_LIVE_WORKFLOW']='1'
             env['PYTHONPATH']=str(ROOT)

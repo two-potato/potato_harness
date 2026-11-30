@@ -29,7 +29,7 @@ Node 24/npm установите отдельно из доверенного и
 ```sh
 git status --short
 git rev-parse HEAD
-python3 tools/verify_manifest.py
+python3 tools/verify_manifest.py --strict-tracked
 python3 tools/prepare_trials.py --install --verify
 .venv-demo/bin/python -m harness.readiness --mode execution
 .venv-demo/bin/python -m harness.isolation --probe
@@ -39,7 +39,7 @@ python3 tools/prepare_trials.py --install --verify
 Отчёт .runtime/trial-readiness.json — приватный, не коммитить.
 Python suite обязан завершиться без пропусков, включая реальный
 параллельный workflow. Проверяются SDK 2.4.1, Bun 1.4.4, native ledger,
-синтетический HTTP fixture, host fixture и manifest.
+синтетический HTTP fixture, host fixture с реальным Bubblewrap и полное покрытие Git-tracked файлов manifest.
 READY_FOR_FIXTURE_NOT_CERTIFIED и READY_FOR_TRIALS_NOT_CERTIFIED не
 означают разрешение внешней модели. Не использовать Console или
 attached-provider профили на этом этапе.
