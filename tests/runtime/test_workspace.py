@@ -100,12 +100,17 @@ class WorkspaceTests(unittest.TestCase):
         alias=self.root/'alias'
         alias.symlink_to(self.store,target_is_directory=True)
         broad=self.root/'broad'
-        broad.mkdir(mode=0o755)
+        broad.mkdir(mode=0o700)
+        # mkdir(mode=...) is filtered by the operator's umask. Explicitly
+        # set the insecure fixture mode so the negative case is real.
+        broad.chmod(0o755)
+        self.assertEqual(broad.stat().st_mode & 0o777, 0o755)
         inside=self.repo/'private'
         inside.mkdir(mode=0o700)
-        for path in (alias,broad,inside):
-            with self.assertRaises(ValueError):
-                prepare_task_workspace(self.db,path,self.repo,'api',0)
+        for path in (alias,broad,inside,self.root):
+            with self.subTest(path=path):
+                with self.assertRaises(ValueError):
+                    prepare_task_workspace(self.db,path,self.repo,'api',0)
         self.assertEqual(list(self.store.iterdir()),[])
 
     def test_tracked_symlink_fails_without_prepared_binding(self):

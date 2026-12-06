@@ -42,8 +42,8 @@ def _private_root(root,repo):
     if (not root.is_dir() or root.resolve(strict=True)!=root or
             root.stat().st_uid!=os.getuid() or root.stat().st_mode & 0o077):
         raise ValueError('Existing private nonsymlink workspace root required')
-    if root.is_relative_to(repo):
-        raise ValueError('Workspace root must be outside repository')
+    if root.is_relative_to(repo) or repo.is_relative_to(root):
+        raise ValueError('Workspace root must be disjoint from repository')
     return root
 
 
