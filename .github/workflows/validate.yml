@@ -72,3 +72,12 @@ jobs:
       - name: Verify the documented local install and keyless launch
         run: |
           python3 tools/local_trial.py --install --run-fixture
+      - name: Diagnose failed keyless Python suite with the same environment
+        if: ${{ failure() }}
+        run: |
+          test -x .venv-demo/bin/python
+          umask 077
+          unset OPENCODE_API_KEY TYPESAFE_API_KEY POTATO_OPENCODE_PASSWORD OPENROUTER_API_KEY OPENAI_API_KEY ANTHROPIC_API_KEY GOOGLE_API_KEY
+          export POTATO_REQUIRE_LIVE_WORKFLOW=1 DO_NOT_TRACK=1 PYTHONPATH="$PWD"
+          export PATH="$PWD/integrations/opencode-v2/node_modules/.bin:$PATH"
+          .venv-demo/bin/python -c 'from tools.prepare_trials import STRICT_PYTHON_SUITE; exec(STRICT_PYTHON_SUITE)'
