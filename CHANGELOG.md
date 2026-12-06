@@ -2,6 +2,14 @@
 
 ## Unreleased — local-first readiness
 
+- R6 integration candidate: reject workspace roots containing source repositories;
+  test insecure directory permissions independently of umask. Combine the attached
+  deny-dispatch snapshot and injected transport candidates; live admission remains HOLD.
+
+- Check the attached advisory agent snapshot using pinned OpenCode last-match
+  permission semantics; require universal deny after all non-deny rules.
+  Preserve the strict native verifier and deny-dispatch profile.
+
 - Retain SUSPECT lease fences on exceptional cleanup instead of asserting reconciliation; revoke the local grant and preserve UNKNOWN effects. Add a single keyless operator CLI for strict preflight and an explicit fresh fixture, with an Ubuntu CI job exercising the whole installation/launch path.
 
 - Rework remaining R0 path and recovery safeguards on the current atomic dispatch core: reject noncanonical state/output before writes, require EXECUTING for effect claims, fence all surviving task leases and interrupted Jev attempts transactionally. No replay or settlement by recovery.
