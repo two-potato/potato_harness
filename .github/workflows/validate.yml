@@ -17,8 +17,8 @@ jobs:
           .venv/bin/python -m pip install -r requirements-validation.txt
           .venv/bin/python -m pip install -r blueprints/marketplace/requirements-dev.txt
           .venv/bin/python tools/validate_pack.py
-          .venv/bin/python -m unittest discover -s tests -v
-          .venv/bin/python tools/verify_manifest.py
+          .venv/bin/python -c 'from tools.prepare_trials import STRICT_PYTHON_SUITE; exec(STRICT_PYTHON_SUITE)'
+          .venv/bin/python tools/verify_manifest.py --strict-tracked
           .venv/bin/python -m harness.demo --output .runtime/ci-demo
           .venv/bin/python -m harness.halo --output .runtime/ci-halo
   opencode-v2:
@@ -46,8 +46,38 @@ jobs:
       - name: Real V2 embedded SDK synthetic HTTP fixture
         working-directory: integrations/opencode-v2
         run: node_modules/.bin/bun src/smoke.mjs
-      - name: V2 actual host worker and runtime (injected sandbox seam)
+      - name: V2 actual host worker, runtime and real Bubblewrap (synthetic provider)
         run: |
           python3 -m venv .venv
           .venv/bin/python -m pip install -r requirements-validation.txt
-          PYTHONPATH="$PWD" .venv/bin/python tests/runtime/v2_sdk_host_fixture.py
+          PYTHONPATH="$PWD" .venv/bin/python tests/runtime/v2_sdk_host_fixture.py --real-isolation
+
+  local-trial:
+    # Match the runner family that passed the mandatory real Bubblewrap fixtures.
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Check system prerequisites (no kernel policy changes)
+        run: |
+          test -x /usr/bin/bwrap
+          /usr/bin/bwrap --version
+          python3 --version
+          python3 -m venv --help >/dev/null
+      - name: Verify the documented local install and keyless launch
+        run: |
+          python3 tools/local_trial.py --install --run-fixture
+      - name: Diagnose failed keyless Python suite with the same environment
+        if: ${{ failure() }}
+        run: |
+          test -x .venv-demo/bin/python
+          umask 077
+          unset OPENCODE_API_KEY TYPESAFE_API_KEY POTATO_OPENCODE_PASSWORD OPENROUTER_API_KEY OPENAI_API_KEY ANTHROPIC_API_KEY GOOGLE_API_KEY
+          export POTATO_REQUIRE_LIVE_WORKFLOW=1 DO_NOT_TRACK=1 PYTHONPATH="$PWD"
+          export PATH="$PWD/integrations/opencode-v2/node_modules/.bin:$PATH"
+          .venv-demo/bin/python -c 'from tools.prepare_trials import STRICT_PYTHON_SUITE; exec(STRICT_PYTHON_SUITE)'

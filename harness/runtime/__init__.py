@@ -109,14 +109,23 @@ def _worker_command(config):
     return [bun,str(ROOT/'integrations/opencode-v2/src/worker.mjs'),mode]
 
 
+def _new_external_directory(value,repo,label):
+    path=Path(value).absolute()
+    if ('..' in path.parts or path.exists() or path.is_relative_to(repo) or
+            any(p.is_symlink() for p in (path,*path.parents))):
+        raise ValueError(label+' must be a new canonical nonsymlink directory outside source repository')
+    return path
+
+
 def init(config,state):
-    config=_config(config);state=Path(state).absolute()
+    config=_config(config)
     repo=Path(config['repo']).resolve(strict=True)
     if _git(repo,'status','--porcelain') or _git(repo,'rev-parse','HEAD')!=config['base_sha']:raise ValueError('Trusted repository must be clean at pinned base SHA')
-    output=Path(config['output']).absolute()
-    if output.exists() or output.is_relative_to(repo) or any(p.is_symlink() for p in (output,*output.parents)):raise ValueError('Output must be a new nonsymlink directory outside source repository')
-    if state.exists():raise ValueError('State directory already exists')
-    if state.is_relative_to(repo):raise ValueError('State must be outside repository')
+    state=_new_external_directory(state,repo,'State')
+    output=_new_external_directory(config['output'],repo,'Output')
+    if state.is_relative_to(output) or output.is_relative_to(state):
+        raise ValueError('State and output must use separate directories')
+    config['output']=str(output)
     state.mkdir(mode=0o700,parents=True)
     prepare_workspace(repo,config['base_sha'],config['scope'],state)
     initialize(state/'state.db')
@@ -281,11 +290,19 @@ def _run(state,worker,sandbox_probe,sandbox_run,*,workflow_binding=None):
             remaining()
         task=controller.transition(task['task_id'],task['row_version'],Event(uuid.uuid4().hex,uuid.uuid4().hex,target,reference=reference))
         run['trace'].append({'state':target,'revision':task['revision'],'row_version':task['row_version']});save()
-    def cleanup():
+    def cleanup(*,reconciled):
         if grant:
             grant['status']='REVOKED';run['grant']=grant
-        if run['lease_id']:
-            leases.release(run['lease_id'],reconcile=True);run['lease_id']=None
+        if reconciled:
+            if run['lease_id']:
+                leases.release(run['lease_id'],reconcile=True);run['lease_id']=None
+        else:
+            # An exception is not evidence that every external effect or worker
+            # has quiesced. Revoke the local grant but retain the resource fence.
+            with controller._connection(write=True) as db:
+                db.execute("UPDATE leases SET status='SUSPECT' WHERE task_id=? AND status='ACTIVE'",(task['task_id'],))
+                run['suspect_lease_ids']=[row[0] for row in db.execute(
+                    "SELECT lease_id FROM leases WHERE task_id=? AND status='SUSPECT' ORDER BY lease_id",(task['task_id'],))]
         save()
     try:
         run['state']='RUNNING';save()
@@ -384,7 +401,7 @@ def _run(state,worker,sandbox_probe,sandbox_run,*,workflow_binding=None):
         target=_git(integration,'-c','user.name=Potato Trial Host','-c','user.email=trial@localhost.invalid','commit-tree',tree,'-p',config['base_sha'],'-m','Bounded trial candidate')
         if workflow_deadline is not None:remaining()
         _git(integration,'update-ref','HEAD',target)
-        cleanup();guard.artifact=True
+        cleanup(reconciled=True);guard.artifact=True
         if workflow_deadline is not None:remaining()
         task=controller.pin_target(task['task_id'],task['row_version'],{'hash_algorithm':'sha1' if len(target)==40 else 'sha256','value':target},event_id='pin' if workflow_binding is None else task['task_id']+':pin',idempotency_key='pin' if workflow_binding is None else task['task_id']+':pin')
         lease=leases.acquire(task['task_id'],task['row_version'],session,workspace_id,[{'kind':'path','key':p} for p in config['scope']]);run['lease_id']=lease['lease_id'];save()
@@ -411,12 +428,13 @@ def _run(state,worker,sandbox_probe,sandbox_run,*,workflow_binding=None):
         guard.verified=True;move('COMPLETION_AUDITING')
         run['jev_completion']=jev.completion(task['task_id'],records,attestations.__getitem__,trusted_issuers=frozenset({'trial-host'}),enabled=config.get('completion_jev',False));save()
         if config.get('completion_jev',False) and run['jev_completion']['verdict']!='CLEAR':raise ValueError('Completion advisor did not clear; requires review')
-        guard.audit=True;move('ACCEPTED');cleanup();guard.clean=True
+        guard.audit=True;move('ACCEPTED');cleanup(reconciled=True);guard.clean=True
         if outbox.unresolved(task['task_id']):raise ValueError('Unresolved effects prevent completion')
         run.update(reason='Pinned source passed configured tests and deterministic bounded review')
         result={'target_commit':task['target_commit'],'publications':publications,'checks':[r['check_id'] for r in records],**({k:run[k] for k in ('adapter','provider_mode') if k in run})}
         _write(state/'result.json',result)
-        output=Path(config['output']).absolute();output.mkdir(parents=True,exist_ok=False,mode=0o700)
+        output=_new_external_directory(config['output'],Path(config['repo']).resolve(strict=True),'Output')
+        output.mkdir(parents=True,exist_ok=False,mode=0o700)
         _write(output/'result.json',result)
         artifacts_output=output/'artifacts';artifacts_output.mkdir(mode=0o700)
         for receipt in publications:
@@ -428,7 +446,7 @@ def _run(state,worker,sandbox_probe,sandbox_run,*,workflow_binding=None):
         if effect and claimed and not provider_returned:
             try:outbox.mark_unknown(effect)
             except ValueError:pass
-        cleanup()
+        cleanup(reconciled=False)
         if task['status'] not in ('DONE','CANCELLED','BLOCKED'):move('BLOCKED','runtime-hold')
         run.update(state='HOLD',reason=_redact(str(error)))
     save();return _status(state,database)
@@ -437,13 +455,25 @@ def _run(state,worker,sandbox_probe,sandbox_run,*,workflow_binding=None):
 def recover(state):
     state=Path(state).absolute()
     with _lock(state):
-        run=json.loads((state/'run.json').read_text());outbox=Outbox(state/'state.db')
-        with outbox.controller._connection() as db:
-            effects=[row[0] for row in db.execute("SELECT effect_id FROM outbox WHERE task_id=? AND state='DISPATCHING'",(run['task_id'],))]
-        for effect in effects:outbox.mark_unknown(effect)
-        leases=LeaseManager(state/'state.db')
-        if run['lease_id']:leases.suspect(run['lease_id'])
-        run.update(state='HOLD',reason='Recovery never retransmits effects; reconcile UNKNOWN outcomes and fence suspect leases before a new task')
+        run=json.loads((state/'run.json').read_text())
+        controller=Controller(state/'state.db')
+        key=run['task_id']
+        # SQLite, not the advisory run.json lease pointer, is authoritative.
+        # Preserve every unresolved effect and reservation; never resend or settle.
+        with controller._connection(write=True) as db:
+            task=controller._read(db,key)
+            if task['status']=='DONE' or run['state']=='DONE':
+                raise ValueError('Completed trial is not a recovery target')
+            now=datetime.now(timezone.utc).isoformat()
+            db.execute("UPDATE outbox SET state='UNKNOWN',row_version=row_version+1,updated_at=? WHERE task_id=? AND state='DISPATCHING'",(now,key))
+            db.execute("UPDATE leases SET status='SUSPECT' WHERE task_id=? AND status='ACTIVE'",(key,))
+            for row in db.execute("SELECT idempotency_key,result_json FROM provider_attempts WHERE task_id=? AND state IN ('RESERVED','SENT')",(key,)).fetchall():
+                envelope=json.loads(row['result_json'])
+                envelope['result'].update(verdict='UNAVAILABLE',attempt_state='UNKNOWN',
+                    gaps=['Interrupted trial; automatic retry forbidden'])
+                db.execute("UPDATE provider_attempts SET state='UNKNOWN',result_json=? WHERE idempotency_key=?",(_json(envelope),row['idempotency_key']))
+            suspect=[row[0] for row in db.execute("SELECT lease_id FROM leases WHERE task_id=? AND status='SUSPECT' ORDER BY lease_id",(key,))]
+        run.update(state='HOLD',suspect_lease_ids=suspect,reason='Recovery never retransmits effects; reconcile UNKNOWN outcomes and fence suspect leases before a new task')
         _write(state/'run.json',run)
         return status(state)
 

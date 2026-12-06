@@ -184,6 +184,11 @@ class RuntimeTests(unittest.TestCase):
         def crash(*a):raise RuntimeError('fixture interrupted provider')
         result=run(self.state,worker=crash,sandbox_probe=lambda:{'available':True})
         self.assertEqual(result['state'],'HOLD');self.assertEqual(len(result['unresolved_effects']),1)
+        self.assertEqual(result['grant']['status'],'REVOKED')
+        self.assertEqual(result['suspect_lease_ids'],[result['lease_id']])
+        import sqlite3
+        with sqlite3.connect(self.state/'state.db') as db:
+            self.assertEqual(db.execute('SELECT status FROM leases').fetchall(),[('SUSPECT',)])
         self.assertEqual(recover(self.state)['state'],'HOLD')
         with self.assertRaises(ValueError):run(self.state,worker=self.worker)
     def test_unknown_cost_retains_reservation(self):
@@ -196,11 +201,71 @@ class RuntimeTests(unittest.TestCase):
     def test_failed_tests_block_completion(self):
         result=run(self.state,worker=self.worker,sandbox_probe=lambda:{'available':True},sandbox_run=lambda *a,**k:{'returncode':1,'stdout':'failure','stderr':'','timed_out':False})
         self.assertEqual(result['state'],'HOLD');self.assertNotEqual(result['task_status'],'DONE')
+        self.assertEqual(result['grant']['status'],'REVOKED')
+        self.assertEqual(result['suspect_lease_ids'],[result['lease_id']])
+        import sqlite3
+        with sqlite3.connect(self.state/'state.db') as db:
+            self.assertEqual(db.execute('SELECT status FROM leases ORDER BY task_revision').fetchall(),[('REVOKED',),('SUSPECT',)])
     def test_unscoped_edit_rejected(self):
         def invalid(*args):
             response=self.worker(*args);response['edits'][0]['path']='../escape';return response
         result=run(self.state,worker=invalid,sandbox_probe=lambda:{'available':True})
         self.assertEqual(result['state'],'HOLD');self.assertIn('unscoped',result['reason'])
+    def test_init_rejects_noncanonical_state_and_output_before_writes(self):
+        alias = self.root / 'alias'
+        alias.symlink_to(self.repo, target_is_directory=True)
+        for target in (self.root/'unused'/'..'/'new-state', alias/'new-state',
+                       self.root/'dangling'/'new-state'):
+            if 'dangling' in target.parts:
+                (self.root/'dangling').symlink_to(self.root/'missing', target_is_directory=True)
+            with self.assertRaises(ValueError):
+                init(self.config, target)
+        self.assertFalse((self.root/'unused').exists())
+        self.assertFalse((self.repo/'new-state').exists())
+        for output in (self.root/'unused-output'/'..'/'output2', alias/'output2'):
+            target = self.root/'another-state'
+            with self.assertRaises(ValueError):
+                init(dict(self.config, output=str(output)), target)
+            self.assertFalse(target.exists())
+        self.assertFalse((self.root/'unused-output').exists())
+
+    def test_recover_fences_ledger_even_if_pointer_lost(self):
+        import sqlite3
+        from harness.controller import Controller, Event
+        from harness.leases import LeaseManager
+        from harness.state import Outbox
+        from harness.budget import Budget
+        from harness.jev.service import Jev
+        path = self.state/'state.db'
+        saved = json.loads((self.state/'run.json').read_text())
+        key = saved['task_id']
+        controller = Controller(path, guard=lambda _: True)
+        task = controller.get_task(key)
+        for target in ('CLASSIFIED','PLANNED','ASSIGNED','EXECUTING'):
+            task = controller.transition(key, task['row_version'], Event(target,target,target))
+        lease = LeaseManager(path).acquire(key,task['row_version'],'session','workspace',[{'kind':'path','key':'calc.py'}])
+        Budget(path).reserve(key,10,.1,'pending-attempt')
+        effect = Outbox(path).reserve(key,task['revision'],{'kind':'test'},'pending-effect')
+        self.assertTrue(Outbox(path).claim(effect))
+        def interrupted(_):
+            raise KeyboardInterrupt()
+        with self.assertRaises(KeyboardInterrupt):
+            Jev(path,provider=interrupted).preflight(key)
+        saved.update(state='RUNNING',lease_id=None)
+        (self.state/'run.json').write_text(json.dumps(saved))
+        for _ in range(2):
+            result = recover(self.state)
+            self.assertEqual(result['state'],'HOLD')
+            self.assertEqual(result['suspect_lease_ids'],[lease['lease_id']])
+            self.assertEqual(result['unresolved_effects'],[effect])
+        with sqlite3.connect(path) as db:
+            self.assertEqual(db.execute('SELECT status FROM leases').fetchall(),[('SUSPECT',)])
+            self.assertEqual(db.execute('SELECT state FROM outbox').fetchall(),[('UNKNOWN',)])
+            self.assertEqual(db.execute('SELECT state FROM provider_attempts').fetchall(),[('UNKNOWN',)])
+            self.assertEqual(db.execute('SELECT settlement FROM budget_reservations').fetchall(),[(None,)])
+        with self.assertRaises(ValueError):
+            run(self.state,worker=lambda *a:self.fail('replayed'))
+
     def test_highrisk_scope_rejected(self):
         config=dict(self.config,scope=['auth/password.py'])
         with self.assertRaises(ValueError):init(config,self.root/'other-state')

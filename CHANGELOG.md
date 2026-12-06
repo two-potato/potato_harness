@@ -2,6 +2,24 @@
 
 ## Unreleased — local-first readiness
 
+- R6 integration candidate: reject workspace roots containing source repositories;
+  test insecure directory permissions independently of umask. Combine the attached
+  deny-dispatch snapshot and injected transport candidates; live admission remains HOLD.
+
+- Check the attached advisory agent snapshot using pinned OpenCode last-match
+  permission semantics; require universal deny after all non-deny rules.
+  Preserve the strict native verifier and deny-dispatch profile.
+
+- Retain SUSPECT lease fences on exceptional cleanup instead of asserting reconciliation; revoke the local grant and preserve UNKNOWN effects. Add a single keyless operator CLI for strict preflight and an explicit fresh fixture, with an Ubuntu CI job exercising the whole installation/launch path.
+
+- Rework remaining R0 path and recovery safeguards on the current atomic dispatch core: reject noncanonical state/output before writes, require EXECUTING for effect claims, fence all surviving task leases and interrupted Jev attempts transactionally. No replay or settlement by recovery.
+- Require real Bubblewrap with both actual SDK synthetic worker profiles in CI and local preflight; reject skipped Python tests and missing tracked manifest entries. No external inference or admission change.
+
+- Prepare R6 local fixture runbook; require a nonempty, zero-skip Python suite
+  and native ledger/host fixture in trial verification. Write the readiness
+  report atomically with owner-only permissions, without raw test output.
+  No live inference or admission changes.
+
 - Stage an attached OpenCode deny-dispatch profile at a private Location and
   prepare the existing two-stage runtime contract for one explicit OpenRouter
   free model. No live worker mode or provider dispatch is enabled.

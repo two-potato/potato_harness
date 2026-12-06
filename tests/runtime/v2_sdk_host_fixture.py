@@ -1,4 +1,5 @@
-"""Actual v2 SDK subprocess through runtime; only sandbox execution is a test seam."""
+"""Actual v2 SDK subprocess through runtime; optional explicit sandbox test seam."""
+import argparse
 import json
 from pathlib import Path
 import subprocess
@@ -6,15 +7,18 @@ import sys
 import tempfile
 from harness.runtime import init, run, halo
 
-def check(adapter):
+def check(adapter, *, real_isolation=False):
     with tempfile.TemporaryDirectory() as temp:
         root=Path(temp)/'trial'
         subprocess.run([sys.executable,'tools/create_trial.py','--directory',str(root),'--adapter',adapter],check=True)
         cfg=json.loads((root/'config.json').read_text())
         state=root/'state'
         init(cfg,state)
-        result=run(state,sandbox_probe=lambda:{'available':True,'reason':'CI injected sandbox seam'},
-                   sandbox_run=lambda *a,**k:{'returncode':0,'stdout':'CI sandbox seam; no source execution','stderr':'','timed_out':False})
+        if real_isolation:
+            result=run(state)
+        else:
+            result=run(state,sandbox_probe=lambda:{'available':True,'reason':'CI injected sandbox seam'},
+                       sandbox_run=lambda *a,**k:{'returncode':0,'stdout':'CI sandbox seam; no source execution','stderr':'','timed_out':False})
         assert result['state']=='DONE',result['reason']
         assert result['provider_mode']=='synthetic'
         assert not result['unresolved_effects']
@@ -24,10 +28,17 @@ def check(adapter):
         assert output['adapter']==adapter and output['provider_mode']=='synthetic'
         assert (root/'repo/calculation.py').read_text().endswith('unit_cents + quantity\n')
         assert (state/'workspace/calculation.py').read_text().endswith('unit_cents * quantity\n')
-        print(json.dumps({'status':'PASS','layer':'actual-v2-worker-runtime','adapter':adapter,'synthetic_provider':True,'sandbox':'injected-seam'}))
+        if real_isolation:
+            evidence=json.loads((state/'relevant_checks.artifact').read_text())
+            assert evidence['returncode']==0 and evidence['timed_out'] is False
+            assert 'Ran 3 tests' in evidence['stderr']+evidence['stdout'], evidence
+        print(json.dumps({'status':'PASS','layer':'actual-v2-worker-runtime','adapter':adapter,'synthetic_provider':True,'sandbox':'bubblewrap' if real_isolation else 'injected-seam'}))
 
 def main():
-    check('opencode-v2-fixture')
-    check('opencode-v2-native-free-fixture')
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--real-isolation',action='store_true')
+    args=parser.parse_args()
+    check('opencode-v2-fixture',real_isolation=args.real_isolation)
+    check('opencode-v2-native-free-fixture',real_isolation=args.real_isolation)
 
 if __name__=='__main__':main()

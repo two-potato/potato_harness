@@ -458,3 +458,39 @@ Both dispatches require host-owned reservation and validated-stage callbacks.
 No CLI entry or real attached transport binding is enabled. Tests inject
 the client; they do not establish provider delivery, policy isolation or
 independent egress/price enforcement. The legacy native ledger remains intact.
+
+
+### Attached snapshot: inherited permission ordering
+
+OpenCode 2.4.1 evaluates the last matching permission rule
+([source](https://github.com/anomalyco/opencode/blob/v2.4.1/packages/core/src/permission.ts)).
+An ordinary operator configuration can contribute allow/ask rules before
+the generated universal deny. The attached diagnostic now proves effective
+agent denial only when a literal universal deny dominates all non-deny rules
+and every rule has a known shape. Any later allow/ask without a new universal
+deny, missing universal deny or malformed rule remains HOLD. The original
+strict native snapshot verifier and all other checks remain unchanged.
+The diagnostic reports effective_deny_roles; it does not establish session
+override safety, actual tool mediation or live admission. Existing generated
+deny-dispatch profiles are unchanged. No prompt is submitted.
+
+
+### Attached session transport candidate
+
+The transport module connects to the existing authenticated loopback
+server and scopes session creation to a host-selected Location and model.
+It rechecks the supplied profile and policy snapshot before session
+creation, tracks its own session IDs, denies replay of a prompt and
+interrupts/waits only its own unfinished sessions. Uncertain session
+creation/cleanup is a HOLD. It never shuts down the server or deletes
+provider records. The host-supplied profile verifier and audit reader are
+trusted integration seams, NOT an admission authority. Tests use injected
+clients; the module is not registered in the runtime CLI. A reviewed
+audited live profile, durable stage reservations and independently verified
+egress/limits remain necessary before the first real dispatch.
+
+R6 transport candidate: after uncertain session creation all normal operations
+are denied for this binding; cleanup can only interrupt previously owned
+sessions. The native/attached snapshot requires exactly one local policy
+identity, rejecting duplicates even if their source reports builtin/failed.
+These checks do not authorize a worker or certify startup/network isolation.
