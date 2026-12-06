@@ -16,6 +16,14 @@ API-ключи и GitHub credentials не нужны. Не меняйте sysctl
 ```sh
 sudo apt-get install git python3 python3-venv bubblewrap
 ```
+Ubuntu 24.04 на CI #287 с Bubblewrap 0.9.0 вернул
+`RTM_NEWADDR: Operation not permitted`. Это реальный BLOCKED_HOST,
+не ошибка, которую можно проигнорировать. Другой job того же прогона
+на ubuntu-latest (образ Ubuntu 26.04) прошёл оба реальных Bubblewrap
+fixture. Local-trial CI использует ту же runner family, не меняет
+политики ядра и не заменяет sandbox seam. Это не гарантия для локального
+Ubuntu 24.04: проверка профиля обязательна на конкретном хосте.
+
 Node 24/npm установите отдельно из доверенного источника; проверьте
 `node --version`, `npm --version`, `python3 --version`.
 
@@ -86,7 +94,7 @@ dispatch. Не публиковать сырые prompts, конфиги, state 
 
 ## 4. Что остаётся заблокировано
 
-* Security review #47/#48, актуализация #15 и подтверждение branch protection.
+* Security review #47/#52, актуализация #15 и подтверждение branch protection.
 * Перенос только проверенных изменений из transfer/owner-trial-preparation;
   экспериментальная owner-authorized политика и сжатый transfer-артефакт
   не должны попадать в main без отдельного review.
@@ -96,3 +104,27 @@ dispatch. Не публиковать сырые prompts, конфиги, state 
 
 Локальный fixture — следующий практический этап. Ни один результат
 preflight не выдаёт grant на внешний запрос, merge или deployment.
+
+## 5. Подготовка к OpenRouter (без отправки prompt)
+
+После успешного локального fixture запустите в обычной отдельной сессии
+OpenCode 2.4.1 сервер, доступный только на `127.0.0.1:4096`, с настроенными
+оператором учётными данными OpenRouter. Не сохраняйте ключи в Git или
+trial config. Из корня Harness выполните только диагностическое чтение:
+
+```sh
+integrations/opencode-v2/node_modules/.bin/bun \
+  integrations/opencode-v2/src/attached-server-probe.mjs
+```
+
+При Basic auth передайте пароль локального сервера через
+`POTATO_OPENCODE_PASSWORD` в окружении, не ключ OpenRouter. Выберите
+точный канонический `openrouter/<vendor>/<model>:free` из результатов
+с явной нулевой ценой. Не используйте автоматический router или fallback.
+Команды `attached-policy-profile.mjs prepare` и `check` для отдельного
+нового private Location описаны в integrations/opencode-v2/README.md.
+Они проверяют только deny-dispatch snapshot и не разрешают запуск модели.
+Если получен HOLD, остановитесь и сохраните безопасные диагностические
+данные. Не меняйте глобальную политику, не очищайте исторические UNKNOWN,
+не отправляйте Harness prompts в обычную Build-сессию. Live-admission
+остается отдельным gate, даже когда каталог и fixture дают PASS.

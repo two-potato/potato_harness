@@ -53,7 +53,8 @@ jobs:
           PYTHONPATH="$PWD" .venv/bin/python tests/runtime/v2_sdk_host_fixture.py --real-isolation
 
   local-trial:
-    runs-on: ubuntu-24.04
+    # Match the runner family that passed the mandatory real Bubblewrap fixtures.
+    runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
@@ -62,11 +63,12 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - name: Install system prerequisites (no kernel policy changes)
+      - name: Check system prerequisites (no kernel policy changes)
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends bubblewrap python3-venv
-          bwrap --version
+          test -x /usr/bin/bwrap
+          /usr/bin/bwrap --version
+          python3 --version
+          python3 -m venv --help >/dev/null
       - name: Verify the documented local install and keyless launch
         run: |
           python3 tools/local_trial.py --install --run-fixture
